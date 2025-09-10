@@ -212,4 +212,172 @@ describe('parse.json(req, opts)', function() {
         .expect(200, done);
     });
   });
+
+  describe('with reviver function', function() {
+    it('should apply reviver in non-strict mode', function(done) {
+      const app = koa();
+      const reviver = function(key, value) {
+        if (typeof value === 'string' && value === 'bar') {
+          return 'transformed-' + value;
+        }
+        return value;
+      };
+
+      app.use(function* () {
+        const body = yield parse.json(this, { strict: false, reviver: reviver });
+        body.should.eql({ foo: 'transformed-bar' });
+        done();
+      });
+
+      request(app.callback())
+        .post('/')
+        .set('content-type', 'application/json')
+        .send('{"foo": "bar"}')
+        .end(function() {});
+    });
+
+    it('should apply reviver in strict mode', function(done) {
+      const app = koa();
+      const reviver = function(key, value) {
+        if (typeof value === 'string' && value === 'bar') {
+          return 'transformed-' + value;
+        }
+        return value;
+      };
+
+      app.use(function* () {
+        const body = yield parse.json(this, { strict: true, reviver: reviver });
+        body.should.eql({ foo: 'transformed-bar' });
+        done();
+      });
+
+      request(app.callback())
+        .post('/')
+        .set('content-type', 'application/json')
+        .send('{"foo": "bar"}')
+        .end(function() {});
+    });
+
+    it('should apply reviver to nested objects', function(done) {
+      const app = koa();
+      const reviver = function(key, value) {
+        if (typeof value === 'string' && value === 'baz') {
+          return 'transformed-' + value;
+        }
+        return value;
+      };
+
+      app.use(function* () {
+        const body = yield parse.json(this, { reviver: reviver });
+        body.should.eql({ 
+          foo: { 
+            bar: 'transformed-baz',
+            other: 'unchanged'
+          } 
+        });
+        done();
+      });
+
+      request(app.callback())
+        .post('/')
+        .set('content-type', 'application/json')
+        .send('{"foo": {"bar": "baz", "other": "unchanged"}}')
+        .end(function() {});
+    });
+
+    it('should apply reviver to array elements', function(done) {
+      const app = koa();
+      const reviver = function(key, value) {
+        if (typeof value === 'string' && value === 'item1') {
+          return 'transformed-' + value;
+        }
+        return value;
+      };
+
+      app.use(function* () {
+        const body = yield parse.json(this, { reviver: reviver });
+        body.should.eql(['transformed-item1', 'item2']);
+        done();
+      });
+
+      request(app.callback())
+        .post('/')
+        .set('content-type', 'application/json')
+        .send('["item1", "item2"]')
+        .end(function() {});
+    });
+
+    it('should work with returnRawBody and reviver', function(done) {
+      const app = koa();
+      const reviver = function(key, value) {
+        if (typeof value === 'string' && value === 'bar') {
+          return 'transformed-' + value;
+        }
+        return value;
+      };
+
+      app.use(function* () {
+        this.body = yield parse.json(this, { 
+          returnRawBody: true, 
+          reviver: reviver 
+        });
+      });
+
+      request(app.callback())
+        .post('/')
+        .type('json')
+        .send({ foo: 'bar' })
+        .expect({ 
+          parsed: { foo: 'transformed-bar' }, 
+          raw: '{"foo":"bar"}' 
+        })
+        .expect(200, done);
+    });
+
+    it('should handle reviver that returns undefined', function(done) {
+      const app = koa();
+      const reviver = function(key, value) {
+        if (key === 'removeMe') {
+          return undefined; // This should remove the property
+        }
+        return value;
+      };
+
+      app.use(function* () {
+        const body = yield parse.json(this, { reviver: reviver });
+        body.should.eql({ keepMe: 'value' });
+        done();
+      });
+
+      request(app.callback())
+        .post('/')
+        .set('content-type', 'application/json')
+        .send('{"removeMe": "value", "keepMe": "value"}')
+        .end(function() {});
+    });
+
+    it('should work with onProtoPoisoning and reviver together', function(done) {
+      const app = koa();
+      const reviver = function(key, value) {
+        if (typeof value === 'string' && value === 'world') {
+          return 'transformed-' + value;
+        }
+        return value;
+      };
+
+      app.use(function* () {
+        this.body = yield parse.json(this, { 
+          onProtoPoisoning: 'remove',
+          reviver: reviver 
+        });
+      });
+
+      request(app.callback())
+        .post('/')
+        .set('content-type', 'application/json')
+        .send('{ "__proto__": { "boom": "💣" }, "hello": "world" }')
+        .expect({ hello: 'transformed-world' })
+        .expect(200, done);
+    });
+  });
 });
